@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Boxly Widget Test</title>
+</head>
+<body>
+  <div id="status"></div>
+
+  <script>
+    (function () {
+      const params = new URLSearchParams(location.search);
+      const env = (params.get('env') || 'qa').toLowerCase();
+      const botId = params.get('data-bot-id');
+      const integrity = params.get('data-bot-integrity');
+
+      const HOSTS = {
+        qa: 'https://chat.qa.boxly.ai',
+        uat: 'https://chat.uat.boxly.ai',
+      };
+
+      const status = document.getElementById('status');
+
+      if (!HOSTS[env]) {
+        status.textContent = `Unknown env "${env}". Use qa or uat.`;
+        return;
+      }
+      if (!botId || !integrity) {
+        status.textContent = 'Missing data-bot-id or data-bot-integrity query param.';
+        return;
+      }
+
+      const s = document.createElement('script');
+      s.type = 'text/javascript';
+      s.src = `${HOSTS[env]}/launcher/index.js`;
+      s.setAttribute('data-bot-id', botId);
+      s.setAttribute('data-bot-integrity', integrity);
+      document.body.appendChild(s);
+
+      status.textContent = `Loaded ${env} bot ${botId}`;
+    })();
+  </script>
+</body>
+</html>
