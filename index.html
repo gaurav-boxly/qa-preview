@@ -4,41 +4,126 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Boxly Widget Test</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 16px; color: #1a1a1a; }
+    h1 { font-size: 20px; }
+    .error { background: #fdecec; color: #a11; padding: 10px 12px; border-radius: 6px; margin-bottom: 16px; }
+    textarea, input { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; font-size: 13px; padding: 10px; border: 1px solid #ccc; border-radius: 6px; }
+    textarea { height: 110px; resize: vertical; }
+    button { margin-top: 10px; padding: 8px 14px; border: 0; border-radius: 6px; background: #1a1a1a; color: #fff; cursor: pointer; }
+    .row { margin-top: 16px; }
+    .meta { font-size: 13px; color: #555; margin-top: 8px; }
+    .msg { font-size: 13px; margin-top: 8px; }
+    .msg.bad { color: #a11; }
+    a { word-break: break-all; }
+  </style>
 </head>
 <body>
-  <div id="status"></div>
+  <div id="app"></div>
 
   <script>
     (function () {
-      const params = new URLSearchParams(location.search);
-      const env = (params.get('env') || 'qa').toLowerCase();
-      const botId = params.get('data-bot-id');
-      const integrity = params.get('data-bot-integrity');
-
       const HOSTS = {
         qa: 'https://chat.qa.boxly.ai',
         uat: 'https://chat.uat.boxly.ai',
       };
+      const app = document.getElementById('app');
+      const params = new URLSearchParams(location.search);
 
-      const status = document.getElementById('status');
-
-      if (!HOSTS[env]) {
-        status.textContent = `Unknown env "${env}". Use qa or uat.`;
-        return;
-      }
-      if (!botId || !integrity) {
-        status.textContent = 'Missing data-bot-id or data-bot-integrity query param.';
-        return;
+      function validate(env, botId, integrity) {
+        if (!env || !HOSTS[env]) return `Invalid or missing env "${env || ''}". Use qa or uat.`;
+        if (!botId) return 'Missing data-bot-id.';
+        if (!integrity) return 'Missing data-bot-integrity.';
+        return null;
       }
 
-      const s = document.createElement('script');
-      s.type = 'text/javascript';
-      s.src = `${HOSTS[env]}/launcher/index.js`;
-      s.setAttribute('data-bot-id', botId);
-      s.setAttribute('data-bot-integrity', integrity);
-      document.body.appendChild(s);
+      function loadWidget(env, botId, integrity) {
+        const s = document.createElement('script');
+        s.type = 'text/javascript';
+        s.src = `${HOSTS[env]}/launcher/index.js`;
+        s.setAttribute('data-bot-id', botId);
+        s.setAttribute('data-bot-integrity', integrity);
+        document.body.appendChild(s);
+      }
 
-      status.textContent = `Loaded ${env} bot ${botId}`;
+      function parseScript(text) {
+        const doc = new DOMParser().parseFromString(text, 'text/html');
+        const tag = doc.querySelector('script[src]');
+        if (!tag) throw new Error('No <script src="..."> tag found.');
+        const src = new URL(tag.getAttribute('src'));
+        const env = Object.keys(HOSTS).find(k => new URL(HOSTS[k]).host === src.host);
+        if (!env) throw new Error(`Unrecognised host "${src.host}". Expected one of: ${Object.values(HOSTS).map(h => new URL(h).host).join(', ')}.`);
+        const botId = tag.getAttribute('data-bot-id');
+        const integrity = tag.getAttribute('data-bot-integrity');
+        if (!botId || !integrity) throw new Error('Script is missing data-bot-id or data-bot-integrity.');
+        return { env, botId, integrity };
+      }
+
+      function buildLink({ env, botId, integrity }) {
+        const q = new URLSearchParams({ env, 'data-bot-id': botId, 'data-bot-integrity': integrity });
+        return `${location.origin}${location.pathname}?${q}`;
+      }
+
+      function renderGenerator(error) {
+        app.innerHTML = `
+          <h1>Boxly widget link generator</h1>
+          ${error && location.search ? `<div class="error">${error}</div>` : ''}
+          <label for="src">Paste your Boxly script tag</label>
+          <textarea id="src" placeholder='<script src="https://chat.qa.boxly.ai/launcher/index.js" data-bot-id="..." data-bot-integrity="..."></script>'></textarea>
+          <div id="msg" class="msg"></div>
+          <div id="out" class="row" hidden>
+            <label for="link">Test link</label>
+            <input id="link" readonly />
+            <div class="meta" id="meta"></div>
+            <button id="copy">Copy link</button>
+            <button id="open">Open in new tab</button>
+          </div>`;
+
+        const src = document.getElementById('src');
+        const msg = document.getElementById('msg');
+        const out = document.getElementById('out');
+        const link = document.getElementById('link');
+        const meta = document.getElementById('meta');
+
+        src.addEventListener('input', () => {
+          const text = src.value.trim();
+          msg.textContent = '';
+          msg.className = 'msg';
+          out.hidden = true;
+          if (!text) return;
+          try {
+            const data = parseScript(text);
+            link.value = buildLink(data);
+            meta.textContent = `env: ${data.env} · bot: ${data.botId}`;
+            out.hidden = false;
+          } catch (e) {
+            msg.textContent = e.message;
+            msg.className = 'msg bad';
+          }
+        });
+
+        document.getElementById('copy').addEventListener('click', async (e) => {
+          await navigator.clipboard.writeText(link.value);
+          e.target.textContent = 'Copied';
+          setTimeout(() => (e.target.textContent = 'Copy link'), 1200);
+        });
+
+        document.getElementById('open').addEventListener('click', () => {
+          window.open(link.value, '_blank', 'noopener');
+        });
+      }
+
+      const env = (params.get('env') || '').toLowerCase();
+      const botId = params.get('data-bot-id');
+      const integrity = params.get('data-bot-integrity');
+      const error = validate(env, botId, integrity);
+
+      if (error) {
+        renderGenerator(error);
+      } else {
+        app.innerHTML = `<p class="meta">Loaded <b>${env}</b> bot ${botId} · <a href="${location.pathname}" target="_blank" rel="noopener">generate another link</a></p>`;
+        loadWidget(env, botId, integrity);
+      }
     })();
   </script>
 </body>
